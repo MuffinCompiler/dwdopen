@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import click
 
 from dwdopen import DWD
@@ -59,17 +61,57 @@ def runs(model: str, param: str | None) -> None:
 @click.argument("model")
 @click.argument("param")
 def info(model: str, param: str) -> None:
-    """Show the level types (and wavelengths for ICON ART) of one parameter."""
+    """Show the levels (and wavelengths for ICON ART) of one parameter.
+    """
     with open_dwd() as dwd:
-        found = dwd.nwp.model(model).parameter(param)
+        handle = dwd.nwp.model(model)
+        found = handle.parameter(param)
+        levels = {
+            level_type: handle.levels(found.name, level_type)
+            for level_type in found.level_types
+        }
 
     click.echo(f"model:       {found.model}")
     click.echo(f"parameter:   {found.name}")
-    if found.level_types:
-        listed = ", ".join(str(level_type) for level_type in found.level_types)
-        click.echo(f"level types: {listed}")
-    else:
-        click.echo("level types: none, a single-level (2-D) field")
+    if not levels:
+        click.echo("levels:      none, a single-level (2-D) field")
+    label = "levels:"
+    for level_type, values in levels.items():
+        unit = level_type.user_unit or level_type.unit
+        listed = format_levels(values)
+        if unit is not None and unit != "index":
+            listed += f" {unit}"
+        click.echo(f"{label:<12} {level_type}: {listed}")
+        label = ""
     if found.wavelengths:
         listed = ", ".join(str(wavelength) for wavelength in found.wavelengths)
         click.echo(f"wavelengths: {listed} nm")
+
+
+def format_levels(levels: list[Decimal]) -> str:
+    """Levels separated by commas. Three or more consecutive
+    numbers are written as a range.
+    """
+    # Put consecutive whole numbers into one group: [[1, 2, 3], [5], [7, 8]].
+    groups: list[list[Decimal]] = []
+    for level in levels:
+        is_next = groups and level == groups[-1][-1] + 1 and level % 1 == 0
+        if is_next:
+            groups[-1].append(level)
+        else:
+            groups.append([level])
+
+    parts = []
+    for group in groups:
+        # 3 consecutive numbers written as range, otherwise comme separated.
+        if len(group) >= 3:
+            parts.append(f"{_plain(group[0])}..{_plain(group[-1])}")
+        else:
+            for level in group:
+                parts.append(_plain(level))
+    return ", ".join(parts)
+
+
+def _plain(value: Decimal) -> str:
+    """850.00 -> 850, 0.180 -> 0.18."""
+    return format(value.normalize(), "f")

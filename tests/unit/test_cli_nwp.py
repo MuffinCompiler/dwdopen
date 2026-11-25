@@ -1,8 +1,12 @@
 """The `dwdopen nwp` commands against the fake server in conftest.py."""
 
+from decimal import Decimal
+
+import pytest
 from click.testing import CliRunner
 
 from dwdopen.cli import main
+from dwdopen.cli.nwp import format_levels
 
 
 def run(*args):
@@ -86,13 +90,14 @@ def test_info_of_a_parameter_on_two_level_types(fake_dwd):
     assert result.stdout == (
         "model:       icon-eu\n"
         "parameter:   T\n"
-        "level types: pressure (100), model (150)\n"
+        "levels:      pressure (100): 500, 850 hPa\n"
+        "             model (150): 60, 61\n"
     )
 
 
 def test_info_of_a_2d_field(fake_dwd):
     result = run("nwp", "info", "icon-eu", "T_2M")
-    assert "level types: none, a single-level (2-D) field\n" in result.stdout
+    assert "levels:      none, a single-level (2-D) field\n" in result.stdout
 
 
 def test_info_shows_wavelengths(fake_dwd):
@@ -104,3 +109,18 @@ def test_info_of_an_unknown_parameter_exits_1(fake_dwd):
     result = run("nwp", "info", "icon-eu", "T_3M")
     assert result.exit_code == 1
     assert result.stderr.startswith("Error: unknown parameter 'T_3M'")
+
+
+@pytest.mark.parametrize(
+    ("levels", "text"),
+    [
+        ([], ""),
+        (["500", "850"], "500, 850"),
+        (["1", "2", "3", "4"], "1..4"),
+        (["1", "2", "5", "6", "7"], "1, 2, 5..7"),
+        (["0.0", "0.005", "0.02"], "0, 0.005, 0.02"),
+        (["147.48", "238.42"], "147.48, 238.42"),
+    ],
+)
+def test_format_levels(levels, text):
+    assert format_levels([Decimal(level) for level in levels]) == text
