@@ -1,6 +1,8 @@
 """The selection text of the command line: all, one value, a list, a range."""
 
+import click
 import pytest
+from click.testing import CliRunner
 
 from dwdopen import Between, Every
 from dwdopen.cli.ranges import number, parse_selection
@@ -68,10 +70,44 @@ def test_a_range_selects_the_steps(fake_dwd, steps, expected_hours):
     assert hours == expected_hours
 
 
-@pytest.mark.parametrize("text", ["..24h/3h", "0h../3h"])
-def test_every_needs_both_ends(text):
-    with pytest.raises(ValueError, match="needs a start and a stop"):
-        parse_selection(text, str)
+@pytest.mark.parametrize(
+    ("text", "convert", "message"),
+    [
+        ("..24h/3h", str, "a series needs a start and a stop"),
+        ("0h../3h", str, "a series needs a start and a stop"),
+        ("6h/3h", str, "write a range before the /"),
+        ("0h..6h..12h", str, "write one range only"),
+        ("0h..24h/3h/1h", str, "write one range only"),
+        ("0h,6h..12h", str, "not both"),
+        ("1,,2", int, "a value is missing"),
+        ("0h..24h/", str, "a value is missing"),
+        ("", str, "a value is missing"),
+        ("1,x", int, "'x' is not a valid value"),
+        ("1.5", int, "'1.5' is not a valid value"),
+        ("85o", number, "'85o' is not a valid value"),
+        ("a..b", number, "'a' is not a valid value"),
+    ],
+)
+def test_bad_input_says_what_is_wrong(text, convert, message):
+    with pytest.raises(click.BadParameter, match=message):
+        parse_selection(text, convert)
+
+
+def test_click_shows_bad_input_as_a_usage_error():
+    def steps_callback(ctx, param, value):
+        return parse_selection(value, str)
+
+    @click.command()
+    @click.option("-s", "--steps", callback=steps_callback)
+    def get(steps):
+        pass
+
+    result = CliRunner().invoke(get, ["-s", "6h/3h"])
+    assert result.exit_code == 2
+    assert (
+        "Invalid value for '-s' / '--steps': '6h/3h': write a range before "
+        "the /, as in a..b/c"
+    ) in result.stderr
 
 
 def test_number_keeps_whole_levels_whole():
