@@ -1,7 +1,8 @@
-"""The selection text of the command line: all, one value, a list."""
+"""The selection text of the command line: all, one value, a list, a range."""
 
 import pytest
 
+from dwdopen import Between
 from dwdopen.cli.ranges import number, parse_selection
 
 
@@ -18,6 +19,11 @@ from dwdopen.cli.ranges import number, parse_selection
         ("0.005,0.02", number, [0.005, 0.02]),
         ("1,2,5", int, [1, 2, 5]),
         (" 3 ", int, 3),
+        ("0h..24h", str, Between("0h", "24h")),
+        ("..24h", str, Between(None, "24h")),
+        ("6h..", str, Between("6h", None)),
+        (" 1 .. 5 ", int, Between(1, 5)),
+        ("0.005..0.18", number, Between(0.005, 0.18)),
     ],
 )
 def test_parse_selection(text, convert, expected):
@@ -39,6 +45,17 @@ def test_the_selection_can_be_passed_to_select(fake_dwd):
         "Query('icon-eu', ['T'], steps=['0h', '3h'], level_type='pressure', "
         "levels=[850, 500])"
     )
+
+
+def test_an_open_range_selects_what_is_available(fake_dwd):
+    from dwdopen.cli import nwp
+
+    with nwp.DWD() as dwd:  # the fake, steps 0h, 3h and 6h
+        icon_eu = dwd.nwp.model("icon-eu")
+        query = icon_eu.select("T_2M", steps=parse_selection("..3h", str))
+        resolved = query.resolve()
+    hours = [asset.step.total_seconds() / 3600 for asset in resolved.assets]
+    assert hours == [0, 3]
 
 
 def test_number_keeps_whole_levels_whole():
