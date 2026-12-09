@@ -2,7 +2,7 @@
 
 import pytest
 
-from dwdopen import Between
+from dwdopen import Between, Every
 from dwdopen.cli.ranges import number, parse_selection
 
 
@@ -24,6 +24,9 @@ from dwdopen.cli.ranges import number, parse_selection
         ("6h..", str, Between("6h", None)),
         (" 1 .. 5 ", int, Between(1, 5)),
         ("0.005..0.18", number, Between(0.005, 0.18)),
+        ("0h..24h/3h", str, Every("0h", "24h", "3h")),
+        (" 0h .. 24h / 3h ", str, Every("0h", "24h", "3h")),
+        ("1..20/2", int, Every(1, 20, 2)),
     ],
 )
 def test_parse_selection(text, convert, expected):
@@ -47,15 +50,28 @@ def test_the_selection_can_be_passed_to_select(fake_dwd):
     )
 
 
-def test_an_open_range_selects_what_is_available(fake_dwd):
+@pytest.mark.parametrize(
+    ("steps", "expected_hours"),
+    [
+        ("..3h", [0, 3]),
+        ("0h..6h/6h", [0, 6]),
+    ],
+)
+def test_a_range_selects_the_steps(fake_dwd, steps, expected_hours):
     from dwdopen.cli import nwp
 
     with nwp.DWD() as dwd:  # the fake, steps 0h, 3h and 6h
         icon_eu = dwd.nwp.model("icon-eu")
-        query = icon_eu.select("T_2M", steps=parse_selection("..3h", str))
+        query = icon_eu.select("T_2M", steps=parse_selection(steps, str))
         resolved = query.resolve()
     hours = [asset.step.total_seconds() / 3600 for asset in resolved.assets]
-    assert hours == [0, 3]
+    assert hours == expected_hours
+
+
+@pytest.mark.parametrize("text", ["..24h/3h", "0h../3h"])
+def test_every_needs_both_ends(text):
+    with pytest.raises(ValueError, match="needs a start and a stop"):
+        parse_selection(text, str)
 
 
 def test_number_keeps_whole_levels_whole():
