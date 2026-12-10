@@ -124,3 +124,68 @@ def test_info_of_an_unknown_parameter_exits_1(fake_dwd):
 )
 def test_format_levels(levels, text):
     assert format_levels([Decimal(level) for level in levels]) == text
+
+
+def test_get_writes_one_file_and_prints_only_its_path(fake_dwd, tmp_path):
+    result = run(
+        "nwp", "get", "icon-eu", "T_2M", "-s", "0h..3h", "-o", str(tmp_path)
+    )
+    assert result.exit_code == 0
+    written = list(tmp_path.iterdir())
+    assert len(written) == 1
+    assert written[0].name.startswith("icon-eu_2026-10-27T0600_T_2M_single_0h-3h_")
+    assert result.stdout == f"{written[0]}\n"
+
+    assets, destination, combine = fake_dwd.calls[0]
+    hours = [asset.step.total_seconds() / 3600 for asset in assets]
+    assert hours == [0, 3]
+
+
+def test_get_writes_to_the_current_directory_by_default(
+    fake_dwd, tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    result = run("nwp", "get", "icon-eu", "T_2M", "-s", "0h")
+    assert result.exit_code == 0
+    assert (tmp_path / result.stdout.strip()).is_file()
+
+
+def test_get_again_skips_the_download(fake_dwd, tmp_path):
+    args = ["nwp", "get", "icon-eu", "T_2M", "-s", "0h", "-o", str(tmp_path)]
+    first = run(*args)
+    second = run(*args)
+    assert second.exit_code == 0
+    assert second.stdout == first.stdout
+    assert len(fake_dwd.calls) == 1
+
+
+def test_get_two_parameters_into_a_named_file(fake_dwd, tmp_path):
+    target = tmp_path / "both.grib2"
+    result = run(
+        "nwp", "get", "icon-eu", "T_2M", "TOT_PREC", "-s", "0h", "-o", str(target)
+    )
+    assert result.exit_code == 0
+    assert result.stdout == f"{target}\n"
+    assets, destination, combine = fake_dwd.calls[0]
+    assert len(assets) == 2
+
+
+def test_get_needs_steps(fake_dwd):
+    result = run("nwp", "get", "icon-eu", "T_2M")
+    assert result.exit_code == 2
+    assert "Missing option '-s' / '--steps'" in result.stderr
+
+
+def test_get_with_badly_written_steps_is_a_usage_error(fake_dwd):
+    result = run("nwp", "get", "icon-eu", "T_2M", "-s", "6h/3h")
+    assert result.exit_code == 2
+    assert "Invalid value for '-s' / '--steps'" in result.stderr
+    assert fake_dwd.calls == []
+
+
+def test_get_with_an_unknown_duration_exits_1(fake_dwd):
+    # select() checks the durations, so this is a DWDOpenError.
+    result = run("nwp", "get", "icon-eu", "T_2M", "-s", "6x")
+    assert result.exit_code == 1
+    assert result.stderr.startswith("Error: ")
+    assert fake_dwd.calls == []

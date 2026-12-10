@@ -7,6 +7,8 @@ from decimal import Decimal
 import click
 
 from dwdopen import DWD
+from dwdopen.cli.ranges import parse_selection
+from dwdopen.nwp.selectors import StepSelector
 
 __all__ = ["nwp"]
 
@@ -115,3 +117,42 @@ def format_levels(levels: list[Decimal]) -> str:
 def _plain(value: Decimal) -> str:
     """850.00 -> 850, 0.180 -> 0.18."""
     return format(value.normalize(), "f")
+
+
+def read_steps(
+    ctx: click.Context, param: click.Parameter, value: str
+) -> StepSelector:
+    return parse_selection(value, str)
+
+
+@nwp.command()
+@click.argument("model")
+@click.argument("params", nargs=-1, required=True)
+@click.option(
+    "-s",
+    "--steps",
+    required=True,
+    callback=read_steps,
+    help="One step 6h, a list 0h,6h, a range 0h..24h, a series 0h..24h/3h "
+    "or all.",
+)
+@click.option(
+    "-o",
+    "--output",
+    default=".",
+    show_default=True,
+    help="A directory, where the file gets a generated name, or a file.",
+)
+def get(
+    model: str, params: tuple[str, ...], steps: StepSelector, output: str
+) -> None:
+    """Download PARAMS of MODEL from the newest complete run.
+    Prints the path of each written file. Generated file names are
+    descriptive of the download request, so re-running the same
+    download skips it.
+    """
+    with open_dwd() as dwd:
+        query = dwd.nwp.model(model).select(params, steps=steps)
+        result = query.download(output)
+    for path in result.files:
+        click.echo(path)
