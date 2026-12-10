@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from decimal import Decimal
 
 import click
 
 from dwdopen import DWD
 from dwdopen.cli.ranges import parse_selection
+from dwdopen.nwp.durations import format_duration
+from dwdopen.nwp.request import ResolvedRequest, human_size
 from dwdopen.nwp.selectors import StepSelector
 
 __all__ = ["nwp"]
@@ -132,6 +135,7 @@ def read_steps(
     "-s",
     "--steps",
     required=True,
+    metavar="STEPS",
     callback=read_steps,
     help="One step 6h, a list 0h,6h, a range 0h..24h, a series 0h..24h/3h "
     "or all.",
@@ -141,10 +145,20 @@ def read_steps(
     "--output",
     default=".",
     show_default=True,
+    type=click.Path(),
     help="A directory, where the file gets a generated name, or a file.",
 )
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Performs a dry-run, downloads nothing.",
+)
 def get(
-    model: str, params: tuple[str, ...], steps: StepSelector, output: str
+    model: str,
+    params: tuple[str, ...],
+    steps: StepSelector,
+    output: str,
+    dry_run: bool,
 ) -> None:
     """Download PARAMS of MODEL from the newest complete run.
     Prints the path of each written file. Generated file names are
@@ -153,6 +167,65 @@ def get(
     """
     with open_dwd() as dwd:
         query = dwd.nwp.model(model).select(params, steps=steps)
-        result = query.download(output)
+        plan = query.resolve()
+        if dry_run:
+            show_plan(plan)
+            return
+        result = plan.download(output)
     for path in result.files:
         click.echo(path)
+
+
+def show_plan(plan: ResolvedRequest) -> None:
+    """Prints the plan for a dry-run."""
+    parameters = sorted({asset.parameter for asset in plan.assets})
+    files = str(len(plan.assets))
+    if plan.total_size is not None:
+        files += f", {human_size(plan.total_size)}"
+    steps = sorted({asset.step for asset in plan.assets})
+    members = sorted(
+        {asset.member for asset in plan.assets if asset.member is not None}
+    )
+    wavelengths = sorted(
+        {asset.wavelength for asset in plan.assets if asset.wavelength is not None}
+    )
+
+    click.echo(f"run:         {plan.run}")
+    click.echo(f"parameters:  {', '.join(parameters)}")
+    click.echo(f"files:       {files}")
+    click.echo(f"steps:       {format_steps(steps)}")
+    if members:
+        listed = format_levels([Decimal(member) for member in members])
+        click.echo(f"members:     {listed}")
+    if wavelengths:
+        listed = ", ".join(str(wavelength) for wavelength in wavelengths)
+        click.echo(f"wavelengths: {listed} nm")
+
+
+def format_steps(steps: list[timedelta]) -> str:
+    """Steps separated by commas. Three or more steps with the same spacing
+    are written as a series.
+    """
+    # Put steps with the same spacing into one group.
+    groups: list[list[timedelta]] = []
+    for step in steps:
+        if not groups:
+            groups.append([step])
+        elif len(groups[-1]) == 1:
+            groups[-1].append(step)
+        elif step - groups[-1][-1] == groups[-1][1] - groups[-1][0]:
+            groups[-1].append(step)
+        else:
+            groups.append([step])
+
+    parts = []
+    for group in groups:
+        if len(group) >= 3:
+            first = format_duration(group[0])
+            last = format_duration(group[-1])
+            every = format_duration(group[1] - group[0])
+            parts.append(f"{first}..{last}/{every}")
+        else:
+            for step in group:
+                parts.append(format_duration(step))
+    return ", ".join(parts)

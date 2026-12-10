@@ -1,12 +1,13 @@
 """The `dwdopen nwp` commands against the fake server in conftest.py."""
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 from click.testing import CliRunner
 
 from dwdopen.cli import main
-from dwdopen.cli.nwp import format_levels
+from dwdopen.cli.nwp import format_levels, format_steps
 
 
 def run(*args):
@@ -201,3 +202,48 @@ def test_get_with_steps_that_match_nothing_exits_1(fake_dwd, tmp_path):
     assert result.stderr.startswith("Error: no run of 'icon-eu' satisfies")
     assert "It has 3 step(s), 0h to 6h" in result.stderr
     assert fake_dwd.calls == []
+
+
+def test_get_dry_run_shows_the_plan_and_downloads_nothing(fake_dwd, tmp_path):
+    result = run(
+        "nwp", "get", "icon-eu", "t_2m", "-s", "all", "-o", str(tmp_path),
+        "--dry-run",
+    )
+    assert result.exit_code == 0
+    assert result.stdout == (
+        "run:         2026-10-27T06:00Z\n"
+        "parameters:  T_2M\n"
+        "files:       3, 2.9 KB\n"
+        "steps:       0h..6h/3h\n"
+    )
+    assert fake_dwd.calls == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_get_dry_run_shows_members(fake_dwd):
+    result = run("nwp", "get", "icon-eu-eps", "T_2M", "-s", "0h", "--dry-run")
+    assert "members:     1..3\n" in result.stdout
+
+
+def test_get_dry_run_shows_wavelengths(fake_dwd):
+    result = run("nwp", "get", "icon-art", "SAT_BSC_DUST", "-s", "0h", "--dry-run")
+    assert "wavelengths: 532, 1064 nm\n" in result.stdout
+
+
+HOURS = [timedelta(hours=hours) for hours in range(0, 79)]
+THREE_HOURLY = [timedelta(hours=hours) for hours in range(81, 121, 3)]
+
+
+@pytest.mark.parametrize(
+    ("steps", "text"),
+    [
+        ([timedelta(0)], "0h"),
+        ([timedelta(0), timedelta(hours=6)], "0h, 6h"),
+        ([timedelta(hours=hours) for hours in (0, 3, 6)], "0h..6h/3h"),
+        (HOURS + THREE_HOURLY, "0h..78h/1h, 81h..120h/3h"),
+        ([timedelta(minutes=minutes) for minutes in range(0, 61, 15)], "0h..1h/15m"),
+        ([timedelta(hours=hours) for hours in (0, 1, 2, 3, 9)], "0h..3h/1h, 9h"),
+    ],
+)
+def test_format_steps(steps, text):
+    assert format_steps(steps) == text
