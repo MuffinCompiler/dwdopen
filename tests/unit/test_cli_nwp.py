@@ -189,3 +189,15 @@ def test_get_with_an_unknown_duration_exits_1(fake_dwd):
     assert result.exit_code == 1
     assert result.stderr.startswith("Error: ")
     assert fake_dwd.calls == []
+
+
+def test_get_with_steps_that_match_nothing_exits_1(fake_dwd, tmp_path):
+    # The fake publishes 0h, 3h and 6h, so 4h..5h matches nothing in any run.
+    result = run(
+        "nwp", "get", "icon-eu", "T_2M", "-s", "4h..5h", "-o", str(tmp_path)
+    )
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("Error: no run of 'icon-eu' satisfies")
+    assert "It has 3 step(s), 0h to 6h" in result.stderr
+    assert fake_dwd.calls == []

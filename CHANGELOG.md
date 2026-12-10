@@ -2,6 +2,12 @@
 
 Versions follow [semantic versioning](https://semver.org/).
 
+## 1.1.0 (unreleased)
+
+- Fixed: a step range that matches nothing (for example `Between("4h", "5h")` on a model
+   available every 3h), resolved to an empty plan. Downloading it then failed with
+   "cannot name an empty plan". `resolve()` now raises `IncompleteRunError`.
+
 ## 1.0.1
 
 - Fixed: selecting a 2-D field together with a field on a level type, for example

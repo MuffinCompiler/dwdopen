@@ -206,6 +206,8 @@ class Query:
 
         assets: list[Asset] = []
         missing: list[MissingStep] = []
+        # Steps the run has for this selection.
+        published: set[timedelta] = set()
         # To test the query availability against the given run, we must
         # check many levels and members each parameter (and wavelength) has
         # and compare them against the wanted parameters from the user query.
@@ -228,6 +230,7 @@ class Query:
                     members=members,
                     wavelength=wavelength,
                 )
+                published.update(asset.step for asset in available)
                 # Get the subset of assets for the user's chosen steps.
                 chosen = _select_steps(available, self._steps)
                 assets.extend(chosen)
@@ -254,6 +257,21 @@ class Query:
                 raise IncompleteRunError(detail)
             # Warn the user in "partial" mode what is missing from the request.
             logger.warning("%s. Continuing, require=\"partial\"", detail)
+
+        # A range can match nothing, for example 4h..5h on a model published
+        # every 3h. Mark this as incomplete to the user.
+        if not assets:
+            message = (
+                f"nothing in run {resolved_run} of {self._model!r} "
+                f"matches this query"
+            )
+            if published:
+                steps = sorted(published)
+                message += (
+                    f". It has {len(steps)} step(s), "
+                    f"{format_duration(steps[0])} to {format_duration(steps[-1])}"
+                )
+            raise IncompleteRunError(message)
 
         return ResolvedRequest(
             run=resolved_run,

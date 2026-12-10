@@ -15,7 +15,7 @@ from dwdopen.exceptions import IncompleteRunError
 from dwdopen.nwp.query import Query
 from dwdopen.nwp.request import Asset
 from dwdopen.nwp.run import Run
-from dwdopen.nwp.selectors import Every, LevelType
+from dwdopen.nwp.selectors import Between, Every, LevelType
 
 RUN = Run.coerce("2026-10-16T00:00")
 MODEL = LevelType.coerce("model")
@@ -124,3 +124,12 @@ def test_a_member_missing_a_step_is_named():
 
     plan = query.resolve(run=RUN, require="partial")
     assert plan.missing[0].member == 2
+
+
+@pytest.mark.parametrize("require", ["complete", "partial"])
+def test_a_range_that_matches_no_step_is_never_an_empty_plan(require):
+    query = on_levels(HOLE, Between("4h", "5h"))
+    with pytest.raises(
+        IncompleteRunError, match=r"matches this query. It has 3 step\(s\), 0h to 6h"
+    ):
+        query.resolve(run=RUN, require=require)
