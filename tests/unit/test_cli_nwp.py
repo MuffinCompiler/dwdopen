@@ -1,5 +1,6 @@
 """The `dwdopen nwp` commands against the fake server in conftest.py."""
 
+import logging
 from datetime import timedelta
 from decimal import Decimal
 
@@ -422,3 +423,40 @@ def test_get_from_a_run_that_is_no_time_exits_1(fake_dwd):
     result = run("nwp", "get", "icon-eu", "T_2M", "-r", "yesterday", "-s", "0h")
     assert result.exit_code == 1
     assert "could not parse run 'yesterday'" in result.stderr
+
+
+def test_get_with_a_missing_step_skips_every_run(fake_dwd):
+    # The fake publishes 0h, 3h and 6h, so 9h is missing in every run.
+    result = run("nwp", "get", "icon-eu", "T_2M", "-s", "0h..9h/3h")
+    assert result.exit_code == 1
+    assert "missing 1 requested step(s): T_2M 9h" in result.stderr
+    assert fake_dwd.calls == []
+
+
+def test_get_partial_downloads_the_rest_and_warns_once(
+    fake_dwd, tmp_path, caplog
+):
+    with caplog.at_level(logging.WARNING, logger="dwdopen"):
+        result = run(
+            "nwp", "get", "icon-eu", "T_2M", "-s", "0h..9h/3h", "--partial",
+            "-o", str(tmp_path),
+        )
+    assert result.exit_code == 0
+    assets, destination, combine = fake_dwd.calls[0]
+    hours = [asset.step.total_seconds() / 3600 for asset in assets]
+    assert hours == [0, 3, 6]
+
+    warnings = [record.getMessage() for record in caplog.records]
+    assert warnings == [
+        "run 2026-10-27T06:00Z is missing 1 requested step(s): T_2M 9h. "
+        "Continuing without them (partial)"
+    ]
+
+
+def test_get_partial_dry_run_shows_what_is_missing(fake_dwd):
+    result = run(
+        "nwp", "get", "icon-eu", "T_2M", "-s", "0h..9h/3h", "--partial",
+        "--dry-run",
+    )
+    assert result.exit_code == 0
+    assert "steps:       0h..6h/3h\nmissing:     9h\n" in result.stdout

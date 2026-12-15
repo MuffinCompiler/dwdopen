@@ -149,7 +149,7 @@ class Query:
         reasons = []
         for run in reversed(candidates):
             try:
-                request = self.resolve(run=run, require=require)
+                request, _ = self._against(run, require)
             except IncompleteRunError as exc:
                 reasons.append(str(exc))
                 continue
@@ -196,9 +196,18 @@ class Query:
         """
         check_choice("require", require, REQUIRE_MODES)
         with self._catalogue.snapshot():
-            return self._against(run, require)
+            request, missing_text = self._against(run, require)
+        # Warn the user in "partial" mode what is missing from the request.
+        if missing_text is not None:
+            logger.warning("%s. Continuing without them (partial)", missing_text)
+        return request
 
-    def _against(self, run: RunLike | None, require: Require) -> ResolvedRequest:
+    def _against(
+        self, run: RunLike | None, require: Require
+    ) -> tuple[ResolvedRequest, str | None]:
+        """Resolve against one run. Also returns what is missing from the
+        run as text, or returns None if nothing is missing.
+        """
         if run is None:
             resolved_run = self.latest_run(require=require)
         else:
@@ -251,12 +260,11 @@ class Query:
                     len(members or [None]),
                 )
 
+        missing_text = None
         if missing:
-            detail = _describe_missing(resolved_run, missing, sizes)
+            missing_text = _describe_missing(resolved_run, missing, sizes)
             if require == "complete":
-                raise IncompleteRunError(detail)
-            # Warn the user in "partial" mode what is missing from the request.
-            logger.warning("%s. Continuing, require=\"partial\"", detail)
+                raise IncompleteRunError(missing_text)
 
         # A range can match nothing, for example 4h..5h on a model published
         # every 3h. Mark this as incomplete to the user.
@@ -273,13 +281,14 @@ class Query:
                 )
             raise IncompleteRunError(message)
 
-        return ResolvedRequest(
+        request = ResolvedRequest(
             run=resolved_run,
             assets=tuple(sorted(assets, key=Asset.sort_key)),
             resolved_at=datetime.now(UTC),
             missing=tuple(missing),
             downloader=self._downloader,
         )
+        return request, missing_text
 
     def _user_levels(self, levels: list[Decimal] | None) -> list[Decimal] | None:
         """Levels from server units (pressure Pa) into the user-facing units

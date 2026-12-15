@@ -10,6 +10,7 @@ import click
 from dwdopen import DWD
 from dwdopen.cli.ranges import number, parse_selection
 from dwdopen.nwp.durations import format_duration
+from dwdopen.nwp.query import Require
 from dwdopen.nwp.request import ResolvedRequest, human_size
 from dwdopen.nwp.selectors import (
     Between,
@@ -247,6 +248,13 @@ def read_wavelengths(
     help="A directory, where the file gets a generated name, or a file.",
 )
 @click.option(
+    "--partial",
+    is_flag=True,
+    help="Download even if steps are missing. A warning is printed if "
+    "dwdopen notices that the run is incomplete. with a warning about them. "
+    "Without it, a run that misses a step is skipped.",
+)
+@click.option(
     "--dry-run",
     is_flag=True,
     help="Performs a dry-run, downloads nothing.",
@@ -261,6 +269,7 @@ def get(
     wavelengths: WavelengthSelector | None,
     run: str | None,
     output: str,
+    partial: bool,
     dry_run: bool,
 ) -> None:
     """Download PARAMS of MODEL from the newest complete run, or the
@@ -279,7 +288,8 @@ def get(
             members=members,
             wavelengths=wavelengths,
         )
-        plan = query.resolve(run=run)
+        require_str: Require = "partial" if partial else "complete"
+        plan = query.resolve(run=run, require=require_str)
         if dry_run:
             show_plan(plan)
             return
@@ -311,6 +321,9 @@ def show_plan(plan: ResolvedRequest) -> None:
     click.echo(f"parameters:  {', '.join(parameters)}")
     click.echo(f"files:       {files}")
     click.echo(f"steps:       {format_steps(steps)}")
+    if plan.missing:
+        missing = sorted({item.step for item in plan.missing})
+        click.echo(f"missing:     {format_steps(missing)}")
     if level_type is not None:
         click.echo(f"levels:      {describe_levels(level_type, levels)}")
     if members:
