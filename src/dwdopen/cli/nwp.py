@@ -231,6 +231,14 @@ def read_wavelengths(
     "them, for example: 532 or 532,1064. Download all if not provided.",
 )
 @click.option(
+    "-r",
+    "--run",
+    metavar="RUN",
+    help="The run to download, as listed by 'dwdopen nwp runs'. For "
+    "example, 2026-12-15T06:00. The newest complete run is chosen if "
+    "the run is not provided.",
+)
+@click.option(
     "-o",
     "--output",
     default=".",
@@ -251,10 +259,12 @@ def get(
     levels: LevelSelector | None,
     members: MemberSelector | None,
     wavelengths: WavelengthSelector | None,
+    run: str | None,
     output: str,
     dry_run: bool,
 ) -> None:
-    """Download PARAMS of MODEL from the newest complete run.
+    """Download PARAMS of MODEL from the newest complete run, or the
+    run given with -r.
     Several PARAMS are separated by spaces.
     Prints the path of each written file. Generated file names are
     descriptive of the download request, so re-running the same
@@ -269,7 +279,7 @@ def get(
             members=members,
             wavelengths=wavelengths,
         )
-        plan = query.resolve()
+        plan = query.resolve(run=run)
         if dry_run:
             show_plan(plan)
             return

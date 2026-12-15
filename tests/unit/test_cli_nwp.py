@@ -397,3 +397,28 @@ def test_get_a_wavelength_the_parameter_does_not_have_exits_1(fake_dwd):
     )
     assert result.exit_code == 1
     assert "has no wavelength 600 nm. Available: 532, 1064 nm" in result.stderr
+
+
+@pytest.mark.parametrize("run_text", ["2026-10-27T00:00", "2026-10-27T00:00Z"])
+def test_get_from_an_older_run(fake_dwd, run_text):
+    # The newest run of the fake is 06:00, and "nwp runs" prints the Z form.
+    result = run(
+        "nwp", "get", "icon-eu", "T_2M", "-r", run_text, "-s", "0h", "--dry-run"
+    )
+    assert result.exit_code == 0
+    assert result.stdout.startswith("run:         2026-10-27T00:00Z\n")
+
+
+def test_get_from_an_older_run_names_the_file_after_it(fake_dwd, tmp_path):
+    result = run(
+        "nwp", "get", "icon-eu", "T_2M", "-r", "2026-10-27T00:00", "-s", "0h",
+        "-o", str(tmp_path),
+    )
+    assert result.exit_code == 0
+    assert "icon-eu_2026-10-27T0000_T_2M" in result.stdout
+
+
+def test_get_from_a_run_that_is_no_time_exits_1(fake_dwd):
+    result = run("nwp", "get", "icon-eu", "T_2M", "-r", "yesterday", "-s", "0h")
+    assert result.exit_code == 1
+    assert "could not parse run 'yesterday'" in result.stderr
