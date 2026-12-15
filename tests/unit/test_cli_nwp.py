@@ -247,3 +247,67 @@ THREE_HOURLY = [timedelta(hours=hours) for hours in range(81, 121, 3)]
 )
 def test_format_steps(steps, text):
     assert format_steps(steps) == text
+
+
+def test_get_on_one_pressure_level(fake_dwd, tmp_path):
+    result = run(
+        "nwp", "get", "icon-eu", "T", "-t", "pressure", "-l", "850", "-s", "0h",
+        "-o", str(tmp_path),
+    )
+    assert result.exit_code == 0
+    assets, destination, combine = fake_dwd.calls[0]
+    assert [asset.level for asset in assets] == [850]
+
+
+def test_get_dry_run_shows_the_levels_with_their_unit(fake_dwd):
+    result = run(
+        "nwp", "get", "icon-eu", "T", "-t", "pressure", "-s", "0h", "--dry-run"
+    )
+    assert result.exit_code == 0
+    assert result.stdout == (
+        "run:         2026-10-27T06:00Z\n"
+        "parameters:  T\n"
+        "files:       2, 2.0 KB\n"
+        "steps:       0h\n"
+        "levels:      pressure (100): 500, 850 hPa\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("level_type", "levels_line"),
+    [
+        ("150", "levels:      model (150): 60, 61\n"),
+        ("PRESSURE", "levels:      pressure (100): 500, 850 hPa\n"),
+    ],
+)
+def test_get_takes_a_grib_code_or_an_alias_in_any_case(
+    fake_dwd, level_type, levels_line
+):
+    result = run(
+        "nwp", "get", "icon-eu", "T", "-t", level_type, "-s", "0h", "--dry-run"
+    )
+    assert result.exit_code == 0
+    assert levels_line in result.stdout
+
+
+def test_get_takes_a_range_of_levels(fake_dwd):
+    result = run(
+        "nwp", "get", "icon-eu", "T", "-t", "model", "-l", "61..", "-s", "0h",
+        "--dry-run",
+    )
+    assert "levels:      model (150): 61\n" in result.stdout
+
+
+def test_get_needs_a_level_type_when_a_parameter_has_two(fake_dwd):
+    result = run("nwp", "get", "icon-eu", "T", "-s", "0h", "--dry-run")
+    assert result.exit_code == 1
+    assert "level type is ambiguous" in result.stderr
+    assert "-t on the command line" in result.stderr
+
+
+def test_get_with_badly_written_levels_is_a_usage_error(fake_dwd):
+    result = run(
+        "nwp", "get", "icon-eu", "T", "-t", "pressure", "-l", "85o", "-s", "0h"
+    )
+    assert result.exit_code == 2
+    assert "Invalid value for '-l' / '--levels': '85o'" in result.stderr

@@ -325,7 +325,8 @@ class Model:
             )
             raise AmbiguousSelectionError(
                 f"level type is ambiguous for this selection ({spread}). "
-                f"Pass level_type= to choose one of: {listed}"
+                f"Choose one of {listed}: level_type= in Python, -t on the "
+                f"command line"
             )
 
         return candidates.pop()

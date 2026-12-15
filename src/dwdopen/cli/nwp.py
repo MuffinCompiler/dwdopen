@@ -8,10 +8,10 @@ from decimal import Decimal
 import click
 
 from dwdopen import DWD
-from dwdopen.cli.ranges import parse_selection
+from dwdopen.cli.ranges import number, parse_selection
 from dwdopen.nwp.durations import format_duration
 from dwdopen.nwp.request import ResolvedRequest, human_size
-from dwdopen.nwp.selectors import StepSelector
+from dwdopen.nwp.selectors import LevelSelector, LevelType, StepSelector
 
 __all__ = ["nwp"]
 
@@ -82,15 +82,20 @@ def info(model: str, param: str) -> None:
         click.echo("levels:      none, a single-level (2-D) field")
     label = "levels:"
     for level_type, values in levels.items():
-        unit = level_type.user_unit or level_type.unit
-        listed = format_levels(values)
-        if unit is not None and unit != "index":
-            listed += f" {unit}"
-        click.echo(f"{label:<12} {level_type}: {listed}")
+        click.echo(f"{label:<12} {describe_levels(level_type, values)}")
         label = ""
     if found.wavelengths:
         listed = ", ".join(str(wavelength) for wavelength in found.wavelengths)
         click.echo(f"wavelengths: {listed} nm")
+
+
+def describe_levels(level_type: LevelType, levels: list[Decimal]) -> str:
+    """pressure (100): 500, 850 hPa. Model levels have no unit."""
+    listed = format_levels(levels)
+    unit = level_type.user_unit or level_type.unit
+    if unit is not None and unit != "index":
+        listed += f" {unit}"
+    return f"{level_type}: {listed}"
 
 
 def format_levels(levels: list[Decimal]) -> str:
@@ -128,6 +133,26 @@ def read_steps(
     return parse_selection(value, str)
 
 
+def read_level_type(
+    ctx: click.Context, param: click.Parameter, value: str | None
+) -> str | int | None:
+    """Read -t/--level-type: an alias such as pressure, or a GRIB code."""
+    if value is None:
+        return None
+    if value.isdigit():
+        return int(value)
+    return value.lower()
+
+
+def read_levels(
+    ctx: click.Context, param: click.Parameter, value: str | None
+) -> LevelSelector | None:
+    """Read -l/--levels, written like the steps."""
+    if value is None:
+        return None
+    return parse_selection(value, number)
+
+
 @nwp.command()
 @click.argument("model")
 @click.argument("params", nargs=-1, required=True)
@@ -139,6 +164,24 @@ def read_steps(
     callback=read_steps,
     help="One step 6h, a list 0h,6h, a range 0h..24h, a series 0h..24h/3h "
     "or all.",
+)
+@click.option(
+    "-t",
+    "--level-type",
+    metavar="TYPE",
+    callback=read_level_type,
+    help="pressure, model, soil, height, echotop or a GRIB code such as "
+    "100. Only needed when the level type of the requested parameter is "
+    "ambiguous.",
+)
+@click.option(
+    "-l",
+    "--levels",
+    metavar="LEVELS",
+    callback=read_levels,
+    help="As steps, for example: 850; 850,500; 500..850 or 1..10/1. "
+    "Interpreted as hPa for pressure, metres for soil. "
+    "Download all levels if not provided.",
 )
 @click.option(
     "-o",
@@ -157,6 +200,8 @@ def get(
     model: str,
     params: tuple[str, ...],
     steps: StepSelector,
+    level_type: str | int | None,
+    levels: LevelSelector | None,
     output: str,
     dry_run: bool,
 ) -> None:
@@ -166,7 +211,9 @@ def get(
     download skips it.
     """
     with open_dwd() as dwd:
-        query = dwd.nwp.model(model).select(params, steps=steps)
+        query = dwd.nwp.model(model).select(
+            params, steps=steps, level_type=level_type, levels=levels
+        )
         plan = query.resolve()
         if dry_run:
             show_plan(plan)
@@ -183,6 +230,11 @@ def show_plan(plan: ResolvedRequest) -> None:
     if plan.total_size is not None:
         files += f", {human_size(plan.total_size)}"
     steps = sorted({asset.step for asset in plan.assets})
+    # A query has one level type at most, so every asset has the same.
+    level_type = plan.assets[0].level_type
+    levels = sorted(
+        {asset.level for asset in plan.assets if asset.level is not None}
+    )
     members = sorted(
         {asset.member for asset in plan.assets if asset.member is not None}
     )
@@ -194,6 +246,8 @@ def show_plan(plan: ResolvedRequest) -> None:
     click.echo(f"parameters:  {', '.join(parameters)}")
     click.echo(f"files:       {files}")
     click.echo(f"steps:       {format_steps(steps)}")
+    if level_type is not None:
+        click.echo(f"levels:      {describe_levels(level_type, levels)}")
     if members:
         listed = format_levels([Decimal(member) for member in members])
         click.echo(f"members:     {listed}")
