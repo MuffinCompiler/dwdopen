@@ -12,10 +12,13 @@ from dwdopen.cli.ranges import number, parse_selection
 from dwdopen.nwp.durations import format_duration
 from dwdopen.nwp.request import ResolvedRequest, human_size
 from dwdopen.nwp.selectors import (
+    Between,
+    Every,
     LevelSelector,
     LevelType,
     MemberSelector,
     StepSelector,
+    WavelengthSelector,
 )
 
 __all__ = ["nwp"]
@@ -167,6 +170,20 @@ def read_members(
     return parse_selection(value, int)
 
 
+def read_wavelengths(
+    ctx: click.Context, param: click.Parameter, value: str | None
+) -> WavelengthSelector | None:
+    """Read -w/--wavelengths."""
+    if value is None:
+        return None
+    selection = parse_selection(value, int)
+    if isinstance(selection, (Between, Every)):
+        raise click.BadParameter(
+            f"{value!r}: write one wavelength or a list, as in 532 or 532,1064"
+        )
+    return selection
+
+
 @nwp.command()
 @click.argument("model")
 @click.argument("params", nargs=-1, required=True)
@@ -206,6 +223,14 @@ def read_members(
     "1; 1,5; 1..10 or 1..40/2. Download all members if not provided.",
 )
 @click.option(
+    "-w",
+    "--wavelengths",
+    metavar="WAVELENGTHS",
+    callback=read_wavelengths,
+    help="Wavelengths in nm of the few ICON-ART parameters that have "
+    "them, for example: 532 or 532,1064. Download all if not provided.",
+)
+@click.option(
     "-o",
     "--output",
     default=".",
@@ -225,6 +250,7 @@ def get(
     level_type: str | int | None,
     levels: LevelSelector | None,
     members: MemberSelector | None,
+    wavelengths: WavelengthSelector | None,
     output: str,
     dry_run: bool,
 ) -> None:
@@ -241,6 +267,7 @@ def get(
             level_type=level_type,
             levels=levels,
             members=members,
+            wavelengths=wavelengths,
         )
         plan = query.resolve()
         if dry_run:

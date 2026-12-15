@@ -356,3 +356,44 @@ def test_get_with_badly_written_members_is_a_usage_error(fake_dwd):
     result = run("nwp", "get", "icon-eu-eps", "T_2M", "-m", "1.5", "-s", "0h")
     assert result.exit_code == 2
     assert "Invalid value for '-m' / '--members': '1.5'" in result.stderr
+
+
+def test_get_one_wavelength(fake_dwd, tmp_path):
+    result = run(
+        "nwp", "get", "icon-art", "SAT_BSC_DUST", "-w", "532", "-s", "0h",
+        "-o", str(tmp_path),
+    )
+    assert result.exit_code == 0
+    assets, destination, combine = fake_dwd.calls[0]
+    assert [asset.wavelength for asset in assets] == [532]
+
+
+def test_get_a_list_of_wavelengths(fake_dwd):
+    result = run(
+        "nwp", "get", "icon-art", "SAT_BSC_DUST", "-w", "532,1064", "-s", "0h",
+        "--dry-run",
+    )
+    assert result.exit_code == 0
+    assert "wavelengths: 532, 1064 nm\n" in result.stdout
+
+
+def test_get_a_range_of_wavelengths_is_a_usage_error(fake_dwd):
+    result = run(
+        "nwp", "get", "icon-art", "SAT_BSC_DUST", "-w", "532..1064", "-s", "0h"
+    )
+    assert result.exit_code == 2
+    assert "write one wavelength or a list" in result.stderr
+
+
+def test_get_wavelengths_of_a_parameter_without_them_exits_1(fake_dwd):
+    result = run("nwp", "get", "icon-eu", "T_2M", "-w", "532", "-s", "0h")
+    assert result.exit_code == 1
+    assert "wavelengths were given but T_2M" in result.stderr
+
+
+def test_get_a_wavelength_the_parameter_does_not_have_exits_1(fake_dwd):
+    result = run(
+        "nwp", "get", "icon-art", "SAT_BSC_DUST", "-w", "600", "-s", "0h"
+    )
+    assert result.exit_code == 1
+    assert "has no wavelength 600 nm. Available: 532, 1064 nm" in result.stderr
