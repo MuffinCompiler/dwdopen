@@ -311,3 +311,48 @@ def test_get_with_badly_written_levels_is_a_usage_error(fake_dwd):
     )
     assert result.exit_code == 2
     assert "Invalid value for '-l' / '--levels': '85o'" in result.stderr
+
+
+def test_get_one_member(fake_dwd, tmp_path):
+    result = run(
+        "nwp", "get", "icon-eu-eps", "T_2M", "-m", "2", "-s", "0h",
+        "-o", str(tmp_path),
+    )
+    assert result.exit_code == 0
+    assets, destination, combine = fake_dwd.calls[0]
+    assert [asset.member for asset in assets] == [2]
+
+
+@pytest.mark.parametrize(
+    ("members", "members_line"),
+    [
+        ("1,2", "members:     1, 2\n"),
+        ("1..3/2", "members:     1, 3\n"),
+        ("2..", "members:     2, 3\n"),
+    ],
+)
+def test_get_takes_members_written_like_the_steps(fake_dwd, members, members_line):
+    result = run(
+        "nwp", "get", "icon-eu-eps", "T_2M", "-m", members, "-s", "0h",
+        "--dry-run",
+    )
+    assert result.exit_code == 0
+    assert members_line in result.stdout
+
+
+def test_get_members_of_a_model_without_members_exits_1(fake_dwd):
+    result = run("nwp", "get", "icon-eu", "T_2M", "-m", "1", "-s", "0h")
+    assert result.exit_code == 1
+    assert "has no ensemble members" in result.stderr
+
+
+def test_get_a_member_the_model_does_not_have_exits_1(fake_dwd):
+    result = run("nwp", "get", "icon-eu-eps", "T_2M", "-m", "7", "-s", "0h")
+    assert result.exit_code == 1
+    assert "no ensemble member 7. This model has members 1..3" in result.stderr
+
+
+def test_get_with_badly_written_members_is_a_usage_error(fake_dwd):
+    result = run("nwp", "get", "icon-eu-eps", "T_2M", "-m", "1.5", "-s", "0h")
+    assert result.exit_code == 2
+    assert "Invalid value for '-m' / '--members': '1.5'" in result.stderr

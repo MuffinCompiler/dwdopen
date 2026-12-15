@@ -11,7 +11,12 @@ from dwdopen import DWD
 from dwdopen.cli.ranges import number, parse_selection
 from dwdopen.nwp.durations import format_duration
 from dwdopen.nwp.request import ResolvedRequest, human_size
-from dwdopen.nwp.selectors import LevelSelector, LevelType, StepSelector
+from dwdopen.nwp.selectors import (
+    LevelSelector,
+    LevelType,
+    MemberSelector,
+    StepSelector,
+)
 
 __all__ = ["nwp"]
 
@@ -153,6 +158,15 @@ def read_levels(
     return parse_selection(value, number)
 
 
+def read_members(
+    ctx: click.Context, param: click.Parameter, value: str | None
+) -> MemberSelector | None:
+    """Read the -m/--members."""
+    if value is None:
+        return None
+    return parse_selection(value, int)
+
+
 @nwp.command()
 @click.argument("model")
 @click.argument("params", nargs=-1, required=True)
@@ -184,6 +198,14 @@ def read_levels(
     "Download all levels if not provided.",
 )
 @click.option(
+    "-m",
+    "--members",
+    metavar="MEMBERS",
+    callback=read_members,
+    help="Ensemble members of the -eps models, for example: "
+    "1; 1,5; 1..10 or 1..40/2. Download all members if not provided.",
+)
+@click.option(
     "-o",
     "--output",
     default=".",
@@ -202,17 +224,23 @@ def get(
     steps: StepSelector,
     level_type: str | int | None,
     levels: LevelSelector | None,
+    members: MemberSelector | None,
     output: str,
     dry_run: bool,
 ) -> None:
     """Download PARAMS of MODEL from the newest complete run.
+    Several PARAMS are separated by spaces.
     Prints the path of each written file. Generated file names are
     descriptive of the download request, so re-running the same
     download skips it.
     """
     with open_dwd() as dwd:
         query = dwd.nwp.model(model).select(
-            params, steps=steps, level_type=level_type, levels=levels
+            params,
+            steps=steps,
+            level_type=level_type,
+            levels=levels,
+            members=members,
         )
         plan = query.resolve()
         if dry_run:
